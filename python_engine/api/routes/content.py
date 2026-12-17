@@ -7,9 +7,14 @@ from python_engine.schemas.content_schemas import (
     ContentSectionRequest,
 )
 from python_engine.services.content_queue import content_queue_service
-from python_engine.services.content_service import generate_outline, generate_section
+from python_engine.services.content_service import generate_outline, generate_section, generate_workflow
 
 router = APIRouter()
+
+
+@router.post("/workflow")
+async def create_workflow(request: ContentOutlineRequest):
+    return await generate_workflow(request)
 
 
 @router.post("/outline")

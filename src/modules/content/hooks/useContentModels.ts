@@ -17,6 +17,15 @@ export type OpenRouterModelMeta = {
   category: "balanced" | "reasoning" | "coding" | "fast" | "general";
 };
 
+export const LOCAL_AI = "Ollama local";
+
+export function contentCredentials(provider: string, settings: Record<string, string>) {
+  if (provider === LOCAL_AI) {
+    return { provider: "Ollama", apiKey: "ollama", customBaseUrl: "http://127.0.0.1:11434" };
+  }
+  return { provider, ...getLlmCredentialsFromSettings(provider, settings) };
+}
+
 export function useContentModels() {
   const [selectedProvider, setSelectedProvider] = useState("Gemini");
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -30,9 +39,13 @@ export function useContentModels() {
   const modelDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem(SETTINGS_KEY);
-    if (!saved) return;
-    const parsed = JSON.parse(saved) as Record<string, string>;
+    let parsed: Record<string, string> = {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      parsed = Object.fromEntries(Object.entries(saved).filter(([, value]) => typeof value === "string")) as Record<string, string>;
+    } catch {
+      // Local AI also works without browser storage.
+    }
     setSettings(parsed);
 
     const connected: string[] = [];
@@ -48,6 +61,7 @@ export function useContentModels() {
     if (shouldExposeNineRouterInUi(parsed)) {
       connected.push("9Router");
     }
+    connected.push(LOCAL_AI);
     setConnectedProviders(connected);
 
     const defaultProvider = parsed.default_provider || "Gemini";
@@ -61,14 +75,24 @@ export function useContentModels() {
     }
   }, []);
 
+  const [modelError, setModelError] = useState("");
+  const activeRequest = useRef<AbortController | null>(null);
   const fetchModels = useCallback(
-    async (provider: string) => {
-      const { apiKey, customBaseUrl } = getLlmCredentialsFromSettings(provider, settings);
+    async (selection: string) => {
+      activeRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      setAvailableModels([]);
+      setOpenrouterCatalog([]);
+      setModelError("");
+      setIsLoadingModels(false);
+      const { provider, apiKey, customBaseUrl } = contentCredentials(selection, settings);
       if (provider !== "Ollama" && provider !== "9Router" && !apiKey) return;
 
       setIsLoadingModels(true);
       try {
         const resp = await fetch("/api/list-models", {
+          signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -79,36 +103,41 @@ export function useContentModels() {
         });
         const data = await resp.json();
 
+        if (controller.signal.aborted) return;
         if (!resp.ok) {
           throw new Error(data.error || "Không thể tải danh sách model");
         }
 
-        if (data.models && data.models.length > 0) {
-          setAvailableModels(data.models);
-          setOpenrouterCatalog(Array.isArray(data.openrouterCatalog) ? data.openrouterCatalog : []);
-          setModelName((prev) => (data.models.includes(prev) ? prev : data.models[0]));
-        } else {
-          setOpenrouterCatalog([]);
+        const models: string[] = Array.isArray(data.models) ? data.models : [];
+        const choices = selection === LOCAL_AI
+          ? models.filter(name => !/(:cloud$|-cloud$)/i.test(name))
+          : models;
+        if (!choices.length) {
+          setModelName("");
+          setModelError("Không tìm thấy model khả dụng trên máy chủ.");
+          return;
         }
-      } catch (err) {
-        console.error("Fetch models error:", err);
-        setOpenrouterCatalog([]);
+        setAvailableModels(choices);
+        setOpenrouterCatalog(Array.isArray(data.openrouterCatalog) ? data.openrouterCatalog : []);
+        setModelName(prev => choices.includes(prev) ? prev : choices[0]);
+      } catch {
+        if (controller.signal.aborted) return;
+        setModelName("");
+        setModelError(selection === LOCAL_AI
+          ? "Không kết nối được Ollama tại 127.0.0.1:11434 trên máy chạy OmniSuite."
+          : "Không thể lấy danh sách model. Kiểm tra cấu hình kết nối.");
       } finally {
-        setIsLoadingModels(false);
+        if (!controller.signal.aborted) setIsLoadingModels(false);
       }
     },
     [settings],
   );
 
   useEffect(() => {
-    const { apiKey } = getLlmCredentialsFromSettings(selectedProvider, settings);
-    if (selectedProvider && (selectedProvider === "Ollama" || apiKey)) {
-      fetchModels(selectedProvider);
-    } else {
-      setAvailableModels([]);
-    }
+    void fetchModels(selectedProvider);
     setIsModelDropdownOpen(false);
     setModelSearch("");
+    return () => activeRequest.current?.abort();
   }, [selectedProvider, settings, fetchModels]);
 
   useEffect(() => {
@@ -138,6 +167,7 @@ export function useContentModels() {
     isLoadingModels,
     connectedProviders,
     modelDropdownRef,
+    modelError,
     fetchModels,
   };
 }

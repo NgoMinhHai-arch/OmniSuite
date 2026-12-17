@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from datetime import datetime, timezone
-from difflib import SequenceMatcher
 from uuid import uuid4
 
 from python_engine.schemas.content_schemas import (
@@ -38,6 +36,7 @@ class ContentQueueService:
             self._jobs[job_id] = status
         task = asyncio.create_task(self._run_job(job_id, req))
         self._tasks[job_id] = task
+        task.add_done_callback(lambda _: self._tasks.pop(job_id, None))
         return status
 
     async def get_job(self, job_id: str) -> BulkContentJobStatus | None:
@@ -45,14 +44,15 @@ class ContentQueueService:
             return self._jobs.get(job_id)
 
     async def cancel_job(self, job_id: str) -> BulkContentJobStatus | None:
-        task = self._tasks.get(job_id)
-        if task and not task.done():
-            task.cancel()
         async with self._lock:
             job = self._jobs.get(job_id)
-            if job:
+            if job and job.status in {"queued", "running"}:
                 job.status = "cancelled"
+                job.progress.currentKeyword = None
                 job.updatedAt = _now()
+                task = self._tasks.get(job_id)
+                if task:
+                    task.cancel()
             return job
 
     async def _run_job(self, job_id: str, req: BulkContentJobRequest) -> None:
@@ -69,15 +69,7 @@ class ContentQueueService:
                 custom_base_url=req.customBaseUrl,
                 tavily_api_key=req.tavilyApiKey,
             )
-            dedupe_hashes: set[str] = set()
-
             for index, variant in enumerate(req.variants):
-                normalized = f"{variant.keyword}|{variant.platformPreset}|{variant.framework}".lower()
-                h = hashlib.sha1(normalized.encode("utf-8")).hexdigest()
-                if h in dedupe_hashes:
-                    continue
-                dedupe_hashes.add(h)
-
                 async with self._lock:
                     job = self._jobs[job_id]
                     if job.status == "cancelled":
@@ -87,27 +79,18 @@ class ContentQueueService:
 
                 result = await generate_bulk_item(variant, runtime)
 
-                # OpenRouter shared/free tiers: space out variants to reduce upstream 429.
-                if str(req.provider or "").strip().lower() == "openrouter":
-                    await asyncio.sleep(0.85)
-                elif str(req.provider or "").strip().lower() == "ollama":
-                    await asyncio.sleep(0.45)
-
-                # similarity guardrail against previous results
-                too_similar = False
-                for old in self._jobs[job_id].results:
-                    similarity = SequenceMatcher(None, old.article[:2500], result.article[:2500]).ratio()
-                    if similarity >= 0.9:
-                        too_similar = True
-                        break
-                if too_similar:
-                    continue
-
                 async with self._lock:
                     job = self._jobs[job_id]
+                    if job.status == "cancelled":
+                        return
                     job.results.append(result)
                     job.progress.completed = min(index + 1, job.progress.total)
                     job.updatedAt = _now()
+
+                if index + 1 < len(req.variants):
+                    delay = {"openrouter": 0.85, "ollama": 0.45}.get(req.provider.strip().lower())
+                    if delay:
+                        await asyncio.sleep(delay)
 
             async with self._lock:
                 job = self._jobs[job_id]
@@ -125,7 +108,8 @@ class ContentQueueService:
         except Exception as exc:  # noqa: BLE001
             async with self._lock:
                 job = self._jobs.get(job_id)
-                if job:
+                if job and job.status != "cancelled":
+                    job.progress.currentKeyword = None
                     job.status = "failed"
                     job.error = str(exc)
                     job.updatedAt = _now()

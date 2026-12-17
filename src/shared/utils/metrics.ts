@@ -47,27 +47,45 @@ export const initialMetrics: AppMetrics = {
   history: [],
 };
 
+function validCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isHistoryItem(item: HistoryItem): boolean {
+  return item != null && [item.id, item.tool, item.action, item.details, item.timestamp]
+    .every(value => typeof value === 'string') &&
+    ['success', 'failed', 'info'].includes(item.status) && Number.isFinite(Date.parse(item.timestamp));
+}
+
 export const getMetrics = (): AppMetrics => {
-  if (typeof window === 'undefined') return initialMetrics;
-  const saved = localStorage.getItem(METRICS_KEY);
-  if (!saved) return initialMetrics;
+  const metrics = structuredClone(initialMetrics);
+  if (typeof window === 'undefined') return metrics;
   try {
+    const saved = localStorage.getItem(METRICS_KEY);
+    if (!saved) return metrics;
     const parsed = JSON.parse(saved);
-    return {
-      ...initialMetrics,
-      ...parsed,
-      api_calls: { ...initialMetrics.api_calls, ...(parsed.api_calls || {}) },
-      tool_usage: { ...initialMetrics.tool_usage, ...(parsed.tool_usage || {}) },
-      history: parsed.history || []
-    };
-  } catch (e) {
-    return initialMetrics;
+    for (const group of ['api_calls', 'tool_usage'] as const) {
+      const counters: Record<string, number> = metrics[group];
+      for (const key of Object.keys(counters)) {
+        const value = parsed?.[group]?.[key];
+        if (validCount(value)) counters[key] = value;
+      }
+    }
+    if (validCount(parsed?.files_exported)) metrics.files_exported = parsed.files_exported;
+    if (Array.isArray(parsed?.history)) metrics.history = parsed.history.filter(isHistoryItem).slice(0, 50);
+  } catch {
+    // Storage may be blocked or contain invalid JSON.
   }
+  return metrics;
 };
 
 export const saveMetrics = (metrics: AppMetrics) => {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(METRICS_KEY, JSON.stringify(metrics));
+  try {
+    localStorage.setItem(METRICS_KEY, JSON.stringify(metrics));
+  } catch {
+    // A storage quota error should never interrupt the tool being tracked.
+  }
 };
 
 export const trackAPICall = (provider: string) => {
@@ -111,7 +129,7 @@ export const addHistory = (tool: string, action: string, details: string, status
 };
 
 export const resetMetrics = (): AppMetrics => {
-  if (typeof window === 'undefined') return initialMetrics;
+  if (typeof window === 'undefined') return structuredClone(initialMetrics);
   localStorage.removeItem(METRICS_KEY);
-  return initialMetrics;
+  return structuredClone(initialMetrics);
 };

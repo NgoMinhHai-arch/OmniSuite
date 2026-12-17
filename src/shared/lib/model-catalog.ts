@@ -258,6 +258,7 @@ export async function fetchModelsForProvider(params: {
         resp = await fetch(`${origin}/api/tags`, {
           cache: 'no-store',
           headers: requestHeaders,
+          signal: AbortSignal.timeout(10000),
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -274,13 +275,14 @@ export async function fetchModelsForProvider(params: {
           const v1Resp = await fetch(`${v1}/models`, {
             cache: 'no-store',
             headers: requestHeaders,
+            signal: AbortSignal.timeout(10000),
           });
           const v1Data = await v1Resp.json().catch(() => ({}));
           if (v1Resp.ok) {
             const v1Models = ((v1Data as { data?: Array<{ id?: string }> }).data || [])
               .map((m) => m.id || '')
               .filter(Boolean);
-            return normalizeModels(v1Models.length > 0 ? v1Models : DEFAULT_MODELS.ollama);
+            return normalizeModels(v1Models);
           }
         } catch {
           // Continue to detailed error below.
@@ -298,7 +300,7 @@ export async function fetchModelsForProvider(params: {
       const tagged = ((data as { models?: Array<{ name?: string; model?: string }> }).models || [])
         .map((m) => m.name || m.model || '')
         .filter(Boolean);
-      return normalizeModels(tagged.length > 0 ? tagged : DEFAULT_MODELS.ollama);
+      return normalizeModels(tagged);
     }
 
     if (provider === 'custom') {

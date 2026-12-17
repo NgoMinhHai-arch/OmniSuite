@@ -92,7 +92,7 @@ class BulkContentJobRequest(BaseModel):
     apiKey: str | None = None
     tavilyApiKey: str | None = None
     customBaseUrl: str | None = None
-    variants: list[BulkContentVariantRequest]
+    variants: list[BulkContentVariantRequest] = Field(min_length=1)
 
 
 class BulkContentItemResult(BaseModel):

@@ -24,6 +24,7 @@ import Card from '@/shared/ui/Card';
 import Typography from '@/shared/ui/Typography';
 import Button from '@/shared/ui/Button';
 import {
+  METRICS_KEY,
   getMetrics,
   resetMetrics,
   type AppMetrics,
@@ -72,12 +73,15 @@ export default function DashboardPage() {
   const router = useRouter();
   const [metrics, setMetrics] = useState<AppMetrics | null>(null);
 
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
+
   const refreshMetrics = () => setMetrics(getMetrics());
 
   useEffect(() => {
     refreshMetrics();
     const onStorage = (e: StorageEvent) => {
-      if (e.key === 'omnisuite_metrics') refreshMetrics();
+      if (e.key === METRICS_KEY || e.key === null) refreshMetrics();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -103,12 +107,18 @@ export default function DashboardPage() {
 
   const handleReset = () => {
     if (!window.confirm('Xóa toàn bộ thống kê và lịch sử trên máy này?')) return;
-    resetMetrics();
-    refreshMetrics();
+    try {
+      setMetrics(resetMetrics());
+      setError('');
+    } catch {
+      setError('Không thể xóa thống kê. Hãy kiểm tra quyền lưu dữ liệu của trình duyệt.');
+    }
   };
 
   const handleExport = async () => {
-    if (!metrics) return;
+    if (!metrics || exporting) return;
+    setExporting(true);
+    setError('');
     try {
       const res = await fetch('/api/metrics/export', {
         method: 'POST',
@@ -124,13 +134,15 @@ export default function DashboardPage() {
       a.click();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Không xuất được file thống kê.');
+      setError('Không xuất được file thống kê. Vui lòng thử lại.');
+    } finally {
+      setExporting(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-10 min-h-screen font-inter">
-      <header className="flex flex-wrap justify-between items-end gap-6 pb-10" style={{ borderBottom: '1px solid var(--border-color)' }}>
+    <div className="flex flex-col gap-5 sm:gap-8 min-h-screen font-inter">
+      <header className="flex flex-wrap justify-between items-end gap-4 pb-5 sm:pb-8" style={{ borderBottom: '1px solid var(--border-color)' }}>
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-6">
             <div
@@ -151,8 +163,8 @@ export default function DashboardPage() {
           <Button variant="secondary" size="sm" leftIcon={<RotateCcw size={16} />} onClick={refreshMetrics}>
             Làm mới
           </Button>
-          <Button variant="secondary" size="sm" leftIcon={<Download size={16} />} onClick={handleExport} disabled={!metrics}>
-            Xuất Excel
+          <Button variant="secondary" size="sm" leftIcon={<Download size={16} />} onClick={handleExport} isLoading={exporting} disabled={!metrics}>
+            {exporting ? 'Đang xuất…' : 'Xuất Excel'}
           </Button>
           <Button
             variant="secondary"
@@ -164,6 +176,7 @@ export default function DashboardPage() {
           </Button>
         </div>
       </header>
+      {error && <p role="alert" className="rounded-xl bg-rose-500/10 p-4 text-sm text-rose-500">{error}</p>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
@@ -172,21 +185,21 @@ export default function DashboardPage() {
           { label: 'File đã xuất', value: metrics?.files_exported ?? 0, icon: Download, accent: 'text-emerald-400' },
           { label: 'Mục lịch sử', value: metrics?.history?.length ?? 0, icon: LayoutDashboard, accent: 'text-fuchsia-400' },
         ].map((stat) => (
-          <Card key={stat.label} className="p-6 rounded-2xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
+          <Card noPadding key={stat.label} className="p-3 sm:p-6 rounded-2xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
             <div className="flex items-center justify-between mb-3">
               <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
                 {stat.label}
               </span>
               <stat.icon size={16} className={stat.accent} />
             </div>
-            <div className={`text-3xl font-black ${stat.accent}`}>{stat.value}</div>
+            <div className={`text-2xl sm:text-3xl tabular-nums break-all font-black ${stat.accent}`}>{stat.value}</div>
           </Card>
         ))}
       </div>
 
-      <div className="grid grid-cols-12 gap-8">
+      <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 xl:col-span-5 space-y-8">
-          <Card className="p-8 rounded-3xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
+          <Card noPadding className="p-4 sm:p-7 rounded-3xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
             <Typography variant="h3" className="mb-6 uppercase tracking-widest text-sm" style={{ color: 'var(--text-primary)' }}>
               Truy cập nhanh
             </Typography>
@@ -195,7 +208,7 @@ export default function DashboardPage() {
                 <Link
                   key={tool.href}
                   href={tool.href}
-                  className="flex items-center justify-between p-4 rounded-2xl border transition-all hover:border-indigo-500/40 group"
+                  className="flex items-center justify-between p-4 rounded-2xl border transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-indigo-400 group"
                   style={{ backgroundColor: 'var(--hover-bg)', borderColor: 'var(--border-color)' }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -210,7 +223,7 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          <Card className="p-8 rounded-3xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
+          <Card noPadding className="p-4 sm:p-7 rounded-3xl" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
             <Typography variant="h3" className="mb-6 uppercase tracking-widest text-sm" style={{ color: 'var(--text-primary)' }}>
               Dùng theo công cụ
             </Typography>
@@ -241,7 +254,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="col-span-12 xl:col-span-7">
-          <Card className="p-8 rounded-3xl min-h-[420px] flex flex-col" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
+          <Card noPadding className="p-4 sm:p-7 rounded-3xl min-h-[420px] flex flex-col" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-color)' }} animate={false}>
             <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
               <Typography variant="h3" className="mb-0 uppercase tracking-widest text-sm" style={{ color: 'var(--text-primary)' }}>
                 Lịch sử gần đây
@@ -267,14 +280,14 @@ export default function DashboardPage() {
                 </p>
               </div>
             ) : (
-              <div className="flex-1 overflow-auto custom-scrollbar-indigo space-y-2 pr-1">
+              <div className="flex-1 max-h-[70vh] overflow-auto custom-scrollbar-indigo space-y-2 pr-1">
                 {metrics.history.map((item) => (
                   <div
                     key={item.id}
                     className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-2xl border"
                     style={{ backgroundColor: 'var(--hover-bg)', borderColor: 'var(--border-color)' }}
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <div className="flex items-center gap-2 flex-wrap mb-1">
                         <span className="text-xs font-black uppercase" style={{ color: 'var(--text-primary)' }}>
                           {item.tool}

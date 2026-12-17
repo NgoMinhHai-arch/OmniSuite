@@ -37,10 +37,10 @@ function buildImageSuggestion(input: {
 
   return {
     prompt:
-      `áº¢nh hero editorial hiá»‡n Ä‘áº¡i cho bÃ i SEO vá» "${title}". ` +
-      `Nháº¥n máº¡nh cÃ¡c Ã½: ${visualAnchors}. ` +
-      `Bá»‘ cá»¥c sáº¡ch, Ã¡nh sÃ¡ng tá»± nhiÃªn, cáº£m giÃ¡c chuyÃªn nghiá»‡p, khÃ´ng chÃ¨n chá»¯, khÃ´ng watermark, tá»‰ lá»‡ ngang 16:9.`,
-    altText: `áº¢nh minh há»a cho ${title}`,
+      `Ảnh hero editorial hiện đại cho bài SEO về "${title}". ` +
+      `Nhấn mạnh các ý: ${visualAnchors}. ` +
+      `Bố cục sạch, ánh sáng tự nhiên, cảm giác chuyên nghiệp, không chèn chữ, không watermark, tỉ lệ ngang 16:9.`,
+    altText: `Ảnh minh họa cho ${title}`,
     fileName: `${slugify(input.keyword)}-hero.webp`,
   };
 }
@@ -58,47 +58,47 @@ function buildWorkflowReport(params: {
 }): string {
   const headingCount = extractHeadings(params.outline).length;
   const wordCount = params.article.trim().split(/\s+/).filter(Boolean).length;
-  const secondary = params.secondaryKeywords?.trim() || 'KhÃ´ng cÃ³';
+  const secondary = params.secondaryKeywords?.trim() || 'Không có';
   const qualityLines =
     params.quality.issues.length > 0
       ? params.quality.issues.map((issue) => `- [${issue.severity}] ${issue.message}`).join('\n')
-      : '- KhÃ´ng phÃ¡t hiá»‡n lá»—i cháº¥t lÆ°á»£ng nghiÃªm trá»ng.';
+      : '- Không phát hiện lỗi chất lượng nghiêm trọng.';
   const sourceLines =
     params.sources.length > 0
       ? params.sources
           .slice(0, 5)
           .map((source) => `- [${source.title}](${source.url})`)
           .join('\n')
-      : '- KhÃ´ng cÃ³ nguá»“n research ngoÃ i.';
+      : '- Không có nguồn research ngoài.';
 
   return [
-    `# BÃ¡o cÃ¡o workflow ná»™i dung: ${params.topic || params.keyword}`,
+    `# Báo cáo workflow nội dung: ${params.topic || params.keyword}`,
     '',
-    '## 1. Tá»« khÃ³a',
-    `- Tá»« khÃ³a chÃ­nh: ${params.keyword}`,
-    `- Tá»« khÃ³a phá»¥: ${secondary}`,
+    '## 1. Từ khóa',
+    `- Từ khóa chính: ${params.keyword}`,
+    `- Từ khóa phụ: ${secondary}`,
     '',
-    '## 2. DÃ n Ã½',
-    `- Sá»‘ heading H2/H3 Ä‘Ã£ táº¡o: ${headingCount}`,
+    '## 2. Dàn ý',
+    `- Số heading H2/H3 đã tạo: ${headingCount}`,
     '',
-    '## 3. BÃ i viáº¿t',
-    `- Äá»™ dÃ i Æ°á»›c tÃ­nh: ${wordCount} tá»«`,
+    '## 3. Bài viết',
+    `- Độ dài ước tính: ${wordCount} từ`,
     '',
-    '## 4. Kiá»ƒm tra',
-    `- Quality gate: ${params.quality.passed ? 'Äáº¡t' : 'Cáº§n chá»‰nh sá»­a'}`,
+    '## 4. Kiểm tra',
+    `- Quality gate: ${params.quality.passed ? 'Đạt' : 'Cần chỉnh sửa'}`,
     `- SEO score: ${params.seoAnalysis.score}/100`,
     qualityLines,
     '',
-    '## 5. áº¢nh',
-    `- Alt text Ä‘á» xuáº¥t: ${params.imageSuggestion.altText}`,
-    `- TÃªn file Ä‘á» xuáº¥t: ${params.imageSuggestion.fileName}`,
-    `- Prompt áº£nh: ${params.imageSuggestion.prompt}`,
+    '## 5. Ảnh',
+    `- Alt text đề xuất: ${params.imageSuggestion.altText}`,
+    `- Tên file đề xuất: ${params.imageSuggestion.fileName}`,
+    `- Prompt ảnh: ${params.imageSuggestion.prompt}`,
     '',
-    '## 6. BÃ¡o cÃ¡o nguá»“n',
+    '## 6. Báo cáo nguồn',
     sourceLines,
     '',
-    '## HÃ nh Ä‘á»™ng tiáº¿p theo',
-    ...(params.seoAnalysis.quickFixes?.slice(0, 4).map((tip) => `- ${tip}`) || ['- RÃ  láº¡i SEO score vÃ  bá»• sung hÃ¬nh minh há»a.']),
+    '## Hành động tiếp theo',
+    ...(params.seoAnalysis.quickFixes?.slice(0, 4).map((tip) => `- ${tip}`) || ['- Rà lại SEO score và bổ sung hình minh họa.']),
   ].join('\n');
 }
 

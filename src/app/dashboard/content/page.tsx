@@ -7,27 +7,15 @@ import {
   Layout, 
   Download,
   Copy,
-  Trash2,
-  Trash,
-  CheckCircle2,
-  Activity,
-  Globe,
-  Maximize2,
-  ChevronRight,
-  Share2,
-  Save,
   Settings,
   Loader2,
   Check,
   ChevronDown,
   RefreshCw,
   Search,
-  Cpu,
-  Upload,
   X,
   File,
   FolderOpen,
-  Zap,
   Edit3,
   Eye,
   Eraser,
@@ -38,19 +26,16 @@ import {
   Image as ImageIcon,
   Table as TableIcon
 } from 'lucide-react';
-import { MagicIcon, GaugeIcon, TargetIcon } from '@/shared/ui/Icons';
+import { MagicIcon, TargetIcon } from '@/shared/ui/Icons';
 import { analyzeContentSeo, SeoAnalysisResult } from '@/shared/utils/seo-analyzer';
 import { trackToolUsage, addHistory, trackAPICall, trackExport } from '@/shared/utils/metrics';
 import { gatedDownload } from '@/shared/utils/download-riddle-bridge';
 import Card from '@/shared/ui/Card';
-import Button from '@/shared/ui/Button';
-import Input from '@/shared/ui/Input';
 import Typography from '@/shared/ui/Typography';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTasks } from '@/shared/lib/context/TaskContext';
 import type { BulkContentJobStatus, ContentPlatformPreset } from '@/shared/contracts/content-engine';
-import { getLlmCredentialsFromSettings } from '@/shared/lib/client-llm-credentials';
-import { useContentModels } from '@/modules/content/hooks/useContentModels';
+import { useContentModels, contentCredentials, LOCAL_AI } from '@/modules/content/hooks/useContentModels';
 import { useContentJobs } from '@/modules/content/hooks/useContentJobs';
 
 export default function ContentEngine() {
@@ -124,6 +109,8 @@ export default function ContentEngine() {
     setIsModelDropdownOpen,
     openrouterCatalog,
     isLoadingModels,
+    modelError,
+    fetchModels,
     connectedProviders,
     modelDropdownRef,
   } = useContentModels();
@@ -260,7 +247,7 @@ export default function ContentEngine() {
     cancelRef.current = false;
     if (type === 'outline') setOutline(''); else { setFullArticle(''); setIsEditingArticle(false); }
     
-    const { apiKey: llmKey, customBaseUrl } = getLlmCredentialsFromSettings(selectedProvider, settings);
+    const { provider, apiKey: llmKey, customBaseUrl } = contentCredentials(selectedProvider, settings);
     
     if (!llmKey && selectedProvider !== 'Ollama') {
       showNotification('Chưa cấu hình API key. Mở Cấu hình hệ thống để thêm key hoặc Ollama.', 'error');
@@ -270,7 +257,7 @@ export default function ContentEngine() {
 
     try {
       let currentOutline = outline;
-      let currentTavilyContext = tavilyContext;
+      let currentTavilyContext = selectedProvider === LOCAL_AI ? '' : tavilyContext;
       if (outputMode === 'bulk' && type === 'article') {
         const kws = (bulkKeywords || keyword)
           .split(/\n|,/)
@@ -282,11 +269,11 @@ export default function ContentEngine() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             mode: 'bulk',
-            provider: selectedProvider,
+            provider,
             modelName,
             apiKey: llmKey,
             ...(customBaseUrl ? { customBaseUrl } : {}),
-            tavilyApiKey: settings.tavily_api_key,
+            tavilyApiKey: selectedProvider === LOCAL_AI ? undefined : settings.tavily_api_key,
             variants: kws.map((kw) => ({
               keyword: kw,
               topic: topic || kw,
@@ -318,10 +305,10 @@ export default function ContentEngine() {
             masterContext: rawData, 
             framework, 
             modelName, 
-            provider: selectedProvider, 
+            provider,
             apiKey: llmKey,
             ...(customBaseUrl ? { customBaseUrl } : {}),
-            tavilyApiKey: settings.tavily_api_key,
+            tavilyApiKey: selectedProvider === LOCAL_AI ? undefined : settings.tavily_api_key,
             platformPreset,
           }),
         });
@@ -335,7 +322,7 @@ export default function ContentEngine() {
         setOutline(currentOutline);
         const rs = prepData.research as { sources?: Array<{ title: string; url: string; snippet: string }> } | undefined;
         if (rs?.sources) setResearchSources(rs.sources);
-        if (prepData.tavilyContext) setTavilyContext(currentTavilyContext);
+        setTavilyContext(currentTavilyContext);
         trackAPICall(selectedProvider);
         addHistory('Viết bài AI', 'Tạo dàn ý thành công', `Đã chuẩn bị dàn ý cho: ${keyword}`);
       }
@@ -352,10 +339,10 @@ export default function ContentEngine() {
             masterContext: rawData, 
             framework, 
             modelName, 
-            provider: selectedProvider, 
+            provider,
             apiKey: llmKey,
             ...(customBaseUrl ? { customBaseUrl } : {}),
-            tavilyApiKey: settings.tavily_api_key,
+            tavilyApiKey: selectedProvider === LOCAL_AI ? undefined : settings.tavily_api_key,
             platformPreset,
           }),
         });
@@ -370,7 +357,7 @@ export default function ContentEngine() {
         setOutline(outlineText);
         const outlineResearch = outlineData.research as { sources?: Array<{ title: string; url: string; snippet: string }> } | undefined;
         if (outlineResearch?.sources) setResearchSources(outlineResearch.sources);
-        if (outlineData.tavilyContext) setTavilyContext(String(outlineData.tavilyContext));
+        setTavilyContext(String(outlineData.tavilyContext ?? ''));
         setIsLoading(false);
         trackToolUsage('content');
         trackAPICall(selectedProvider);
@@ -422,11 +409,11 @@ export default function ContentEngine() {
                 totalSections: sections.length,
                 masterContext: rawData, 
                 framework, 
-                provider: selectedProvider, 
+                provider,
                 modelName, 
                 apiKey: llmKey,
                 ...(customBaseUrl ? { customBaseUrl } : {}),
-                tavilyApiKey: settings.tavily_api_key,
+                tavilyApiKey: selectedProvider === LOCAL_AI ? undefined : settings.tavily_api_key,
                 tavilyContext: currentTavilyContext,
                 platformPreset,
               }),
@@ -596,7 +583,7 @@ export default function ContentEngine() {
     }, 800); // 800ms debounce
 
     return () => clearTimeout(timer);
-  }, [fullArticle, outline, keyword, showSeoDrawer, seoSource]);
+  }, [fullArticle, outline, keyword, secondaryKeywords, showSeoDrawer, seoSource]);
 
   return (
     <div className="flex flex-col gap-10 min-h-screen font-inter pb-20">
@@ -728,6 +715,15 @@ export default function ContentEngine() {
                         <a href="/dashboard/settings" className="px-3 py-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 rounded-lg text-[10px] font-bold">Cài đặt</a>
                       )}
                     </div>
+                    {selectedProvider === LOCAL_AI && (
+                      <p className="text-xs leading-relaxed">Dùng model có sẵn trên máy chạy OmniSuite. Tắt tìm kiếm Tavily và không tự tải model.</p>
+                    )}
+                    {modelError && (
+                      <div role="alert" className="text-xs text-amber-500">
+                        {modelError}{' '}
+                        <button type="button" className="underline" onClick={() => void fetchModels(selectedProvider)}>Thử lại</button>
+                      </div>
+                    )}
                     <div className="relative z-[80] min-w-0" ref={modelDropdownRef}>
                       <button
                         type="button"
@@ -986,7 +982,7 @@ export default function ContentEngine() {
             <div className="mt-auto grid grid-cols-2 gap-3 pt-6" style={{ borderTop: '1px solid rgba(16,185,129,0.2)' }}>
               <button 
                 onClick={() => handleStart('outline')}
-                disabled={isLoading || !keyword.trim() || !modelName || outputMode === 'bulk'}
+                disabled={isLoading || !keyword.trim() || isLoadingModels || !modelName || outputMode === 'bulk'}
                 className="px-4 py-3 rounded-xl text-[10px] font-black tracking-widest uppercase transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundColor: 'var(--hover-bg)', color: 'var(--text-secondary)', border: '1px solid rgba(16,185,129,0.2)' }}
               >
@@ -999,7 +995,7 @@ export default function ContentEngine() {
               {outline || outputMode === 'bulk' ? (
                 <button 
                   onClick={() => handleStart('article')}
-                  disabled={isLoading || !(outputMode === 'bulk' ? bulkKeywords.trim() || keyword.trim() : keyword.trim()) || !modelName || writingProgress.isWriting}
+                  disabled={isLoading || !(outputMode === 'bulk' ? bulkKeywords.trim() || keyword.trim() : keyword.trim()) || isLoadingModels || !modelName || writingProgress.isWriting}
                   className="w-full px-4 py-3 rounded-xl text-[10px] font-black tracking-widest uppercase bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 border border-emerald-500/50 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {writingProgress.isWriting ? (

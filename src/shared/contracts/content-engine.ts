@@ -109,3 +109,12 @@ export interface BulkContentJobStatus {
   results: BulkContentItemResult[];
 }
 
+
+export type ContentWorkflowRequest = ContentOutlineRequest;
+export type ContentWorkflowResponse = BulkContentItemResult;
+
+export interface WorkflowImageSuggestion {
+  prompt: string;
+  altText: string;
+  fileName: string;
+}

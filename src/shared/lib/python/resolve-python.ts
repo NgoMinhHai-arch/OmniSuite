@@ -86,7 +86,7 @@ export function resolvePythonExecutable(): string {
   return 'python3';
 }
 
-export function pythonEnvPatch(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+export function pythonEnvPatch(extra: Partial<NodeJS.ProcessEnv> = {}): NodeJS.ProcessEnv {
   const root = process.cwd();
   const cacheDir = path.join(omnisuiteDir(root), 'cache');
   const patch: NodeJS.ProcessEnv = {

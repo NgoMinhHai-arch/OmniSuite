@@ -205,32 +205,37 @@ async def generate_bulk_item(
         tavilyApiKey=runtime.tavily_api_key,
         platformPreset=variant.platformPreset,
     )
-    outline_response = await generate_outline(outline_req)
+    return await generate_workflow(outline_req)
+
+
+async def generate_workflow(req: ContentOutlineRequest) -> BulkContentItemResult:
+    outline_response = await generate_outline(req)
     sections = _parse_sections(outline_response.outline)
-    article_blocks = [f"# {variant.topic or variant.keyword}"]
+    article_blocks = [f"# {req.topic or req.keyword}"]
     for idx, section in enumerate(sections):
         section_req = ContentSectionRequest(
-            topic=variant.topic,
-            keyword=variant.keyword,
-            secondaryKeywords=variant.secondaryKeywords,
+            topic=req.topic,
+            keyword=req.keyword,
+            secondaryKeywords=req.secondaryKeywords,
+            masterContext=req.masterContext,
             sectionTitle=section,
             sectionIndex=idx,
             totalSections=len(sections),
-            framework=variant.framework,
-            provider=runtime.provider,
-            modelName=runtime.model_name,
-            apiKey=runtime.api_key,
-            customBaseUrl=runtime.custom_base_url,
-            tavilyApiKey=runtime.tavily_api_key,
+            framework=req.framework,
+            provider=req.provider,
+            modelName=req.modelName,
+            apiKey=req.apiKey,
+            customBaseUrl=req.customBaseUrl,
+            tavilyApiKey=req.tavilyApiKey,
             tavilyContext=outline_response.tavilyContext,
-            platformPreset=variant.platformPreset,
+            platformPreset=req.platformPreset,
         )
         article_blocks.append(await generate_section(section_req, outline_response.tavilyContext))
     article = "\n\n".join(article_blocks).strip()
-    quality = _quality_check(article, variant.keyword, sections)
+    quality = _quality_check(article, req.keyword, sections)
     return BulkContentItemResult(
-        keyword=variant.keyword,
-        platformPreset=variant.platformPreset,
+        keyword=req.keyword,
+        platformPreset=req.platformPreset,
         outline=outline_response.outline,
         article=article,
         research=outline_response.research,

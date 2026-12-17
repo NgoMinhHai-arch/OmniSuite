@@ -183,7 +183,8 @@ class LiteLLMClient:
         user_prompt = maybe_clean_prompt_for_llm(user_prompt)
 
         litellm_url = getattr(settings, "LITELLM_BASE_URL", "") or ""
-        if litellm_url:
+        local_ollama = provider_normalized == "ollama" and custom_base_url == "http://127.0.0.1:11434"
+        if litellm_url and not local_ollama:
             return await self._generate_via_litellm(
                 litellm_url=litellm_url,
                 provider=provider_normalized,
@@ -479,7 +480,7 @@ class LiteLLMClient:
         async with semaphore:
             for attempt in range(max_attempts):
                 try:
-                    async with httpx.AsyncClient(timeout=http_timeout) as client:
+                    async with httpx.AsyncClient(timeout=http_timeout, trust_env=not endpoint.startswith("http://127.0.0.1:11434/")) as client:
                         resp = await client.post(endpoint, headers=headers, json=body)
                     if resp.status_code < 400:
                         data = resp.json()
